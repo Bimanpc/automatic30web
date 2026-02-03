@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI LLM SSH/Telnet Terminal</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Consolas, monospace;
+      background: #111;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 8px 12px;
+      background: #181818;
+      border-bottom: 1px solid #333;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    header input, header select, header button {
+      font-size: 12px;
+      padding: 4px 6px;
+      background: #222;
+      color: #eee;
+      border: 1px solid #444;
+      border-radius: 3px;
+    }
+    header button {
+      cursor: pointer;
+      background: #2d6cdf;
+      border-color: #2d6cdf;
+    }
+    header button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+    #terminal-container, #ai-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #333;
+    }
+    #ai-container {
+      border-right: none;
+      border-left: 1px solid #333;
+    }
+    .panel-header {
+      padding: 6px 10px;
+      background: #181818;
+      border-bottom: 1px solid #333;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    #terminal {
+      flex: 1;
+      padding: 8px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-size: 13px;
+    }
+    #terminal-input-line {
+      display: flex;
+      border-top: 1px solid #333;
+    }
+    #terminal-prompt {
+      padding: 6px 4px 6px 8px;
+      font-size: 13px;
+      color: #6af;
+    }
+    #terminal-input {
+      flex: 1;
+      padding: 6px 8px;
+      border: none;
+      outline: none;
+      background: #111;
+      color: #eee;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    #ai-output {
+      flex: 1;
+      padding: 8px;
+      overflow-y: auto;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+    #ai-input-area {
+      border-top: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+    }
+    #ai-prompt {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 8px;
+      border: none;
+      outline: none;
+      background: #111;
+      color: #eee;
+      font-family: inherit;
+      font-size: 13px;
+      resize: vertical;
+      min-height: 60px;
+      max-height: 160px;
+    }
+    #ai-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 8px 6px 8px;
+      gap: 8px;
+    }
+    #ai-controls button {
+      font-size: 12px;
+      padding: 4px 8px;
+      background: #2d6cdf;
+      color: #eee;
+      border: 1px solid #2d6cdf;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+    #ai-controls button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    #ai-controls select {
+      font-size: 12px;
+      padding: 3px 6px;
+      background: #222;
+      color: #eee;
+      border: 1px solid #444;
+      border-radius: 3px;
+    }
+    .status {
+      font-size: 11px;
+      color: #aaa;
+    }
+    .tag {
+      font-size: 11px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: #333;
+      color: #ccc;
+      margin-right: 4px;
+    }
+    .tag-ai { background: #2d6cdf; color: #fff; }
+    .tag-sys { background: #555; }
+    .tag-cmd { background: #3a7; }
+    .line {
+      margin-bottom: 2px;
+    }
+    .line.error {
+      color: #f66;
+    }
+    .line.system {
+      color: #aaa;
+    }
+    .line.ai {
+      color: #9cf;
+    }
+    .line.cmd {
+      color: #6f6;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <span style="font-weight:bold;">AI LLM SSH/Telnet Terminal</span>
+  <label>Host:
+    <input id="host" type="text" placeholder="192.168.1.10" size="12" />
+  </label>
+  <label>Port:
+    <input id="port" type="number" value="22" style="width:60px;" />
+  </label>
+  <label>Protocol:
+    <select id="protocol">
+      <option value="ssh">SSH</option>
+      <option value="telnet">Telnet</option>
+    </select>
+  </label>
+  <label>User:
+    <input id="username" type="text" placeholder="root" size="8" />
+  </label>
+  <label>Password:
+    <input id="password" type="password" size="8" />
+  </label>
+  <button id="connect-btn">Connect</button>
+  <button id="disconnect-btn" disabled>Disconnect</button>
+  <span id="conn-status" class="status">Disconnected</span>
+</header>
+
+<div id="main">
+  <section id="terminal-container">
+    <div class="panel-header">
+      <span>Remote terminal</span>
+      <span class="status" id="term-status">Idle</span>
+    </div>
+    <div id="terminal"></div>
+    <div id="terminal-input-line">
+      <div id="terminal-prompt">$</div>
+      <input id="terminal-input" type="text" autocomplete="off" />
+    </div>
+  </section>
+
+  <section id="ai-container">
+    <div class="panel-header">
+      <span>AI assistant</span>
+      <span class="status" id="ai-status">Ready</span>
+    </div>
+    <div id="ai-output"></div>
+    <div id="ai-input-area">
+      <textarea id="ai-prompt" placeholder="Ask the LLM to generate or explain commands, or describe what you want to do..."></textarea>
+      <div id="ai-controls">
+        <div>
+          <button id="ai-send-btn">Ask LLM</button>
+          <button id="ai-insert-btn" title="Insert last AI command into terminal">Insert last command</button>
+        </div>
+        <div>
+          <label>Mode:
+            <select id="ai-mode">
+              <option value="explain">Explain output</option>
+              <option value="generate">Generate command</option>
+              <option value="review">Review command safety</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // --- Backend contract (adjust endpoints to your stack) ---
+  // POST /api/connect  { host, port, protocol, username, password }
+  //   -> { ok: true } or { ok: false, error }
+  // POST /api/disconnect  {}
+  //   -> { ok: true }
+  // POST /api/send  { data }  (for SSH/Telnet data)
+  //   -> { ok: true }
+  // GET  /api/stream  (Server-Sent Events or WebSocket handled separately)
+  //
+  // POST /api/llm  { prompt, mode, terminalContext }
+  //   -> { ok: true, text, suggestedCommand? }
+
+  const connectBtn = document.getElementById('connect-btn');
+  const disconnectBtn = document.getElementById('disconnect-btn');
+  const connStatus = document.getElementById('conn-status');
+  const termStatus = document.getElementById('term-status');
+  const terminal = document.getElementById('terminal');
+  const termInput = document.getElementById('terminal-input');
+  const aiOutput = document.getElementById('ai-output');
+  const aiPrompt = document.getElementById('ai-prompt');
+  const aiSendBtn = document.getElementById('ai-send-btn');
+  const aiInsertBtn = document.getElementById('ai-insert-btn');
+  const aiStatus = document.getElementById('ai-status');
+  const aiMode = document.getElementById('ai-mode');
+
+  let connected = false;
+  let eventSource = null;
+  let lastAISuggestedCommand = '';
+
+  function appendLine(target, text, opts = {}) {
+    const div = document.createElement('div');
+    div.classList.add('line');
+    if (opts.type) div.classList.add(opts.type);
+    const tagSpan = document.createElement('span');
+    if (opts.tag) {
+      tagSpan.classList.add('tag');
+      if (opts.tagClass) tagSpan.classList.add(opts.tagClass);
+      tagSpan.textContent = opts.tag;
+      div.appendChild(tagSpan);
+      div.appendChild(document.createTextNode(' '));
+    }
+    div.appendChild(document.createTextNode(text));
+    target.appendChild(div);
+    target.scrollTop = target.scrollHeight;
+  }
+
+  async function apiPost(path, body) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    return res.json();
+  }
+
+  function setConnectedState(state) {
+    connected = state;
+    connectBtn.disabled = state;
+    disconnectBtn.disabled = !state;
+    termInput.disabled = !state;
+    connStatus.textContent = state ? 'Connected' : 'Disconnected';
+    termStatus.textContent = state ? 'Connected' : 'Idle';
+  }
+
+  function openStream() {
+    // Example using Server-Sent Events. Replace with WebSocket if you prefer.
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    eventSource = new EventSource('/api/stream');
+    eventSource.onmessage = (ev) => {
+      appendLine(terminal, ev.data, { type: 'system' });
+    };
+    eventSource.onerror = () => {
+      appendLine(terminal, '[stream closed]', { type: 'system', tag: 'SYS', tagClass: 'tag-sys' });
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+  }
+
+  connectBtn.addEventListener('click', async () => {
+    const host = document.getElementById('host').value.trim();
+    const port = parseInt(document.getElementById('port').value, 10) || 22;
+    const protocol = document.getElementById('protocol').value;
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    connStatus.textContent = 'Connecting...';
+    try {
+      const res = await apiPost('/api/connect', { host, port, protocol, username, password });
+      if (res.ok) {
+        appendLine(terminal, `Connected to ${protocol}://${host}:${port} as ${username}`, {
+          tag: 'SYS', tagClass: 'tag-sys', type: 'system'
+        });
+        setConnectedState(true);
+        openStream();
+        termInput.focus();
+      } else {
+        appendLine(terminal, `Connection failed: ${res.error || 'Unknown error'}`, {
+          tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+        });
+        connStatus.textContent = 'Error';
+      }
+    } catch (e) {
+      appendLine(terminal, `Connection error: ${e.message}`, {
+        tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+      });
+      connStatus.textContent = 'Error';
+    }
+  });
+
+  disconnectBtn.addEventListener('click', async () => {
+    try {
+      await apiPost('/api/disconnect', {});
+    } catch (e) {
+      // ignore
+    }
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    appendLine(terminal, 'Disconnected.', { tag: 'SYS', tagClass: 'tag-sys', type: 'system' });
+    setConnectedState(false);
+  });
+
+  termInput.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const cmd = termInput.value;
+      if (!cmd.trim()) return;
+      appendLine(terminal, cmd, { tag: '$', tagClass: 'tag-cmd', type: 'cmd' });
+      termInput.value = '';
+      if (!connected) {
+        appendLine(terminal, 'Not connected.', { tag: 'SYS', tagClass: 'tag-sys', type: 'system' });
+        return;
+      }
+      termStatus.textContent = 'Sending...';
+      try {
+        const res = await apiPost('/api/send', { data: cmd + '\n' });
+        if (!res.ok) {
+          appendLine(terminal, `Send failed: ${res.error || 'Unknown error'}`, {
+            tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+          });
+        }
+      } catch (err) {
+        appendLine(terminal, `Send error: ${err.message}`, {
+          tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+        });
+      } finally {
+        termStatus.textContent = connected ? 'Connected' : 'Idle';
+      }
+    }
+  });
+
+  aiSendBtn.addEventListener('click', async () => {
+    const prompt = aiPrompt.value.trim();
+    if (!prompt) return;
+
+    const mode = aiMode.value;
+    aiStatus.textContent = 'Thinking...';
+    aiSendBtn.disabled = true;
+
+    // Collect some recent terminal context for the LLM
+    const lastLines = Array.from(terminal.querySelectorAll('.line'))
+      .slice(-40)
+      .map(el => el.textContent)
+      .join('\n');
+
+    appendLine(aiOutput, prompt, { tag: 'YOU', tagClass: 'tag-cmd', type: 'cmd' });
+
+    try {
+      const res = await apiPost('/api/llm', {
+        prompt,
+        mode,
+        terminalContext: lastLines
+      });
+      if (res.ok) {
+        const text = res.text || '';
+        appendLine(aiOutput, text, { tag: 'AI', tagClass: 'tag-ai', type: 'ai' });
+        aiStatus.textContent = 'Ready';
+        lastAISuggestedCommand = res.suggestedCommand || '';
+      } else {
+        appendLine(aiOutput, `LLM error: ${res.error || 'Unknown error'}`, {
+          tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+        });
+        aiStatus.textContent = 'Error';
+      }
+    } catch (e) {
+      appendLine(aiOutput, `LLM request failed: ${e.message}`, {
+        tag: 'ERR', tagClass: 'tag-sys', type: 'error'
+      });
+      aiStatus.textContent = 'Error';
+    } finally {
+      aiSendBtn.disabled = false;
+    }
+  });
+
+  aiInsertBtn.addEventListener('click', () => {
+    if (!lastAISuggestedCommand) return;
+    termInput.value = lastAISuggestedCommand;
+    termInput.focus();
+  });
+
+  // Basic keyboard focus
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      termInput.focus();
+    }
+  });
+
+  // Initial state
+  termInput.disabled = true;
+  appendLine(terminal, 'Ready. Configure connection and press Connect.', {
+    tag: 'SYS', tagClass: 'tag-sys', type: 'system'
+  });
+</script>
+</body>
+</html>
